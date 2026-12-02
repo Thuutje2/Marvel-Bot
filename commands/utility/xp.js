@@ -44,7 +44,7 @@ async function handleMessageXp(message) {
         `${message.author} has risen through the ranks of the **${f.name}**.\n` +
         `-# ${fmt(xp)} total XP`,
       );
-    // Swap for a fixed channel if this gets noisy: message.guild.channels.cache.get('CHANNEL_ID')
+    message.guild.channels.cache.get('https://discord.com/channels/1577343662029799607/1577384795632177233')
     message.channel.send({ embeds: [embed], allowedMentions: { users: [message.author.id] } }).catch(() => {});
   }
 
