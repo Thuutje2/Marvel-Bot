@@ -1,9 +1,5 @@
-const {
-  SlashCommandBuilder,
-  EmbedBuilder,
-  PermissionFlagsBits,
-  MessageFlags,
-} = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } = require('discord.js');
+const { MARVEL_RED, DIVIDER, baseEmbed } = require('../utility/theme');
 
 // ---------------------------------------------------------------------------
 // How this works
@@ -13,19 +9,30 @@ const {
 // command's module.exports:
 //
 //   category: 'Daily Questions',          // groups commands in the list
-//   usage: ['!make question <question>'] // string or array, shown in !help <name>
-//   aliases: ['mq']                       // other names for !help <name>
+//   usage: ['!make question <question>'] // string or array, shown in help <name>
+//   aliases: ['mq']                       // other names for help <name>
 //
+// Slash subcommands (/faction info, /admin givexp ...) are read straight from
+// the command's `data`, so they are listed automatically too.
 // Commands without a category are listed under "Other".
-// Commands with a `permissions` array are only shown to members who have at
-// least one of those permissions (Administrator always counts).
 // ---------------------------------------------------------------------------
+
+// Show commands the member can't use (marked with 🔒) instead of hiding them.
+// Set to false to hide commands that need permissions the member doesn't have.
+const SHOW_LOCKED = true;
 
 // Order of the categories in the overview. Unlisted categories come after
 // these (alphabetically), and "Other" always comes last.
-const CATEGORY_ORDER = ['Marvel Game', 'Daily Questions', 'Moderation', 'Info'];
+const CATEGORY_ORDER = ['Faction War', 'Daily Questions', 'Moderation', 'Info'];
 const FALLBACK_CATEGORY = 'Other';
-const EMBED_COLOR = 0xed1d24;
+
+const CATEGORY_ICONS = {
+  'Faction War': '⚔️',
+  'Daily Questions': '❓',
+  Moderation: '🔨',
+  Info: 'ℹ️',
+  Other: '📦',
+};
 
 const PERMISSION_LABELS = {
   Administrator: 'Administrator',
@@ -45,30 +52,36 @@ function getPrefix() {
   return process.env.PREFIX || '!';
 }
 
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 function canUse(member, command) {
   const perms = command.permissions;
   if (!perms || perms.length === 0) return true;
-  if (!member) return false; // DMs: only show commands without requirements
+  if (!member) return false; // DMs: only commands without requirements are usable
   if (member.permissions.has(PermissionFlagsBits.Administrator)) return true;
   return perms.some(
     (p) => PermissionFlagsBits[p] !== undefined && member.permissions.has(PermissionFlagsBits[p])
   );
 }
 
-// Unique commands from client.commands that this member may use
-function visibleCommands(client, member) {
+// Unique commands from client.commands (optionally only the ones this member may use)
+function listCommands(client, member) {
   const seen = new Set();
   const list = [];
   for (const command of client.commands.values()) {
     if (!command?.name || seen.has(command.name)) continue;
     seen.add(command.name);
-    if (canUse(member, command)) list.push(command);
+    if (SHOW_LOCKED || canUse(member, command)) list.push(command);
   }
   return list.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function findCommand(client, input) {
-  const name = input.trim().toLowerCase().replace(/^[!/]/, '').replace(new RegExp(`^${getPrefix()}`), '');
+  const name = input
+    .trim()
+    .toLowerCase()
+    .replace(/^[!/]/, '')
+    .replace(new RegExp(`^${escapeRegex(getPrefix())}`), '');
   return (
     client.commands.get(name) ||
     [...client.commands.values()].find((c) => c.aliases?.includes(name)) ||
@@ -76,7 +89,18 @@ function findCommand(client, input) {
   );
 }
 
-// "/name !name" depending on what the command supports
+// Slash subcommands, read from the command's builder
+function subcommands(command) {
+  try {
+    return (command.data?.toJSON().options ?? [])
+      .filter((o) => o.type === 1) // 1 = SUB_COMMAND
+      .map((o) => ({ name: o.name, description: o.description }));
+  } catch {
+    return [];
+  }
+}
+
+// "/name -name" depending on what the command supports
 function invocation(command, prefix) {
   const tags = [];
   if (command.data) tags.push(`\`/${command.name}\``);
@@ -107,7 +131,7 @@ function chunkLines(lines, limit = 1000) {
 
 function buildOverview(client, member) {
   const prefix = getPrefix();
-  const commands = visibleCommands(client, member);
+  const commands = listCommands(client, member);
 
   const groups = new Map();
   for (const command of commands) {
@@ -116,46 +140,59 @@ function buildOverview(client, member) {
     groups.get(category).push(command);
   }
 
-  const embed = new EmbedBuilder()
-    .setColor(EMBED_COLOR)
-    .setTitle('Help')
+  const embed = baseEmbed(MARVEL_RED)
+    .setAuthor({ name: 'HELP' })
+    .setTitle('📖  COMMAND CENTER')
     .setDescription(
       `Use \`/\` or \`${prefix}\` before a command.\n` +
-        `Type \`/help command:<name>\` or \`${prefix}help <name>\` for details on one command.`
+        `Details: \`/help command:<name>\` or \`${prefix}help <name>\`\n${DIVIDER}`
     );
 
   const sortedCategories = [...groups.keys()].sort(
     (a, b) => categoryRank(a) - categoryRank(b) || a.localeCompare(b)
   );
 
+  let anyLocked = false;
   for (const category of sortedCategories) {
-    const lines = groups
-      .get(category)
-      .map((c) => `${invocation(c, prefix)}\n${c.description || 'No description.'}`)
-      .flatMap((entry) => [entry, '']) // blank line between commands
-      .slice(0, -1);
+    const lines = [];
+    for (const command of groups.get(category)) {
+      const locked = !canUse(member, command);
+      if (locked) anyLocked = true;
 
+      const subs = subcommands(command);
+      const entry = [
+        `${locked ? '🔒 ' : ''}${invocation(command, prefix)}`,
+        command.description || 'No description.',
+      ];
+      if (subs.length) entry.push(`-# ↳ ${subs.map((s) => s.name).join('  •  ')}`);
+      lines.push(entry.join('\n'), ''); // blank line between commands
+    }
+    lines.pop();
+
+    const icon = CATEGORY_ICONS[category] ?? '▪️';
     chunkLines(lines).forEach((chunk, i) => {
       embed.addFields({
-        name: i === 0 ? category : `${category} (continued)`,
+        name: i === 0 ? `${icon}  ${category.toUpperCase()}` : `${icon}  ${category.toUpperCase()} (CONTINUED)`,
         value: chunk,
       });
     });
   }
 
   if (groups.size === 0) {
-    embed.addFields({ name: 'No commands', value: 'There are no commands available to you.' });
+    embed.addFields({ name: 'No commands', value: 'There are no commands available.' });
+  } else if (anyLocked) {
+    embed.addFields({ name: '\u200b', value: '-# 🔒 = needs extra permissions' });
   }
 
   return embed;
 }
 
-function buildDetails(command) {
+function buildDetails(command, member) {
   const prefix = getPrefix();
-  const embed = new EmbedBuilder()
-    .setColor(EMBED_COLOR)
-    .setTitle(`Help: ${command.name}`)
-    .setDescription(command.description || 'No description.');
+  const embed = baseEmbed(MARVEL_RED)
+    .setAuthor({ name: 'COMMAND FILE' })
+    .setTitle(`${command.name.toUpperCase()}`)
+    .setDescription(`${command.description || 'No description.'}\n${DIVIDER}`);
 
   const usage = [command.usage].flat().filter(Boolean);
   const fallbackUsage = [];
@@ -163,28 +200,37 @@ function buildDetails(command) {
   if (command.execute) fallbackUsage.push(`${prefix}${command.name}`);
 
   embed.addFields({
-    name: 'Usage',
+    name: '📝  USAGE',
     value: '```\n' + (usage.length ? usage : fallbackUsage).join('\n') + '\n```',
   });
 
-  embed.addFields({
-    name: 'Available as',
-    value: invocation(command, prefix) || 'Unknown',
-    inline: true,
-  });
+  const subs = subcommands(command);
+  if (subs.length) {
+    embed.addFields({
+      name: '🧩  SUBCOMMANDS',
+      value: chunkLines(subs.map((s) => `\`${s.name}\` - ${s.description}`))[0],
+    });
+  }
+
+  embed.addFields({ name: '🔗  AVAILABLE AS', value: invocation(command, prefix) || 'Unknown', inline: true });
 
   if (command.category) {
-    embed.addFields({ name: 'Category', value: command.category, inline: true });
+    embed.addFields({ name: '📂  CATEGORY', value: command.category, inline: true });
   }
 
   const perms = command.permissions?.length
     ? command.permissions.map(prettyPermission).join(' or ')
     : 'Everyone';
-  embed.addFields({ name: 'Who can use it', value: perms, inline: true });
+  const locked = !canUse(member, command);
+  embed.addFields({
+    name: locked ? '🔒  WHO CAN USE IT' : '🔓  WHO CAN USE IT',
+    value: perms,
+    inline: true,
+  });
 
   if (command.aliases?.length) {
     embed.addFields({
-      name: 'Aliases',
+      name: '🏷️  ALIASES',
       value: command.aliases.map((a) => `\`${prefix}${a}\``).join(', '),
     });
   }
@@ -197,10 +243,10 @@ function answer(client, member, query) {
   if (!query) return { embed: buildOverview(client, member) };
 
   const command = findCommand(client, query);
-  if (!command || !canUse(member, command)) {
+  if (!command || (!SHOW_LOCKED && !canUse(member, command))) {
     return { error: `I don't know a command called \`${query}\`. Use \`${getPrefix()}help\` to see the list.` };
   }
-  return { embed: buildDetails(command) };
+  return { embed: buildDetails(command, member) };
 }
 
 module.exports = {
@@ -214,10 +260,10 @@ module.exports = {
     .setName('help')
     .setDescription('Show all commands, or details about one command.')
     .addStringOption((o) =>
-      o.setName('command').setDescription('Command to get details about, e.g. make')
+      o.setName('command').setDescription('Command to get details about, e.g. faction')
     ),
 
-  // Prefix command: !help or !help <command>
+  // Prefix command: help or help <command>
   async execute(message, args) {
     const result = answer(message.client, message.member, args[0]);
     if (result.error) return message.reply(result.error);
