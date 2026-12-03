@@ -7,7 +7,7 @@ const {
   addXp, syncFaction, factionKeyFromRoles,
 } = require('./game');
 const { baseEmbed, fmt } = require('./theme');
-const { trackActivity } = require('./missionEngine');
+const { trackActivity, getFactionSize, SMALL_FACTION_SIZE } = require('./missionEngine');
 
 const cooldowns = new Map(); // userId -> timestamp of last XP gain
 
@@ -16,6 +16,10 @@ async function isReplyToFactionMate(message, factionKey) {
   if (!message.reference?.messageId) return false;
   const ref = await message.fetchReference().catch(() => null);
   if (!ref || ref.author.bot || ref.author.id === message.author.id) return false;
+
+  // Tiny factions (e.g. 1 member) have nobody to reply to, so any reply counts for them
+  if ((await getFactionSize(factionKey)) < SMALL_FACTION_SIZE) return true;
+
   const member = ref.member ?? (await message.guild.members.fetch(ref.author.id).catch(() => null));
   return !!member && factionKeyFromRoles(member) === factionKey;
 }
@@ -44,7 +48,7 @@ async function handleMessageXp(message) {
         `${message.author} has risen through the ranks of the **${f.name}**.\n` +
         `-# ${fmt(xp)} total XP`,
       );
-    message.guild.channels.cache.get('https://discord.com/channels/1577343662029799607/1577384795632177233')
+    // Swap for a fixed channel if this gets noisy: message.guild.channels.cache.get('CHANNEL_ID')
     message.channel.send({ embeds: [embed], allowedMentions: { users: [message.author.id] } }).catch(() => {});
   }
 

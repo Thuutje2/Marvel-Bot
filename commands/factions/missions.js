@@ -62,7 +62,10 @@ async function factionView(factionKey, viewerId) {
   const embed = baseEmbed(f.color)
     .setAuthor({ name: 'FACTION MISSION' })
     .setTitle(`${f.emoji}  ${mission.def.title.toUpperCase()}`)
-    .setDescription(`*${mission.def.flavor}*\n${DIVIDER}\n**${mission.text}** - together.`)
+    .setDescription(
+      `*${mission.def.flavor}*\n${DIVIDER}\n**${mission.text}** - together.\n` +
+        `-# Scaled to the ${mission.members_at_start} operative${mission.members_at_start === 1 ? '' : 's'} in the ${f.name}, so every faction gets a fair challenge.`,
+    )
     .addFields(
       {
         name: '📈  PROGRESS',

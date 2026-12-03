@@ -51,8 +51,20 @@ const FACTION_MISSIONS = {
   wakandans:     { title: 'Vibranium Harvest',   flavor: 'Gather every last scrap for the kingdom.',      metric: 'xp',              perMember: 200 },
 };
 const FACTION_MISSION_BASE_XP = 250; // paid to every contributor; doubles at 100% participation
-const FACTION_MIN_TARGET = 50;
-const FACTION_MIN_ROSTER = 3;        // target is never based on fewer than this many members
+
+// ---- Fairness / difficulty --------------------------------------------------
+// Weekly target = perMember x FACTION_DIFFICULTY x (number of members with the faction role) ^ FACTION_SIZE_EXPONENT
+//   FACTION_DIFFICULTY    - overall difficulty. 1 = the perMember numbers above, 3 = three times as hard.
+//   FACTION_SIZE_EXPONENT - 1 = exactly fair per person (12 members need 12x what 1 member needs).
+//                           Above 1 (e.g. 1.15) makes big factions slightly harder per person, below 1 easier.
+// The target follows the live role count: people join or leave, the target moves with them.
+const FACTION_DIFFICULTY = 3;
+const FACTION_SIZE_EXPONENT = 1;
+const FACTION_MIN_TARGET = 10;
+
+// Tiny factions can't reply to "faction mates" (TVA with 1 member never could), so while a faction
+// has fewer than this many members, replies to ANY member count for teamwork progress.
+const SMALL_FACTION_SIZE = 4;
 
 // ===========================================================================
 // Time helpers (everything is "today in TIMEZONE")
@@ -197,24 +209,44 @@ async function completeDaily(user, factionKey, mission, dayKey) {
 // ===========================================================================
 // Faction missions
 // ===========================================================================
+// How many members hold this faction's role (cached for 30s so chatting doesn't hammer the database)
+const sizeCache = new Map();
+async function getFactionSize(factionKey) {
+  const cached = sizeCache.get(factionKey);
+  if (cached && Date.now() - cached.at < 30 * 1000) return cached.size;
+  const [[{ n }]] = await db.query('SELECT COUNT(*) AS n FROM members WHERE faction = ?', [factionKey]);
+  const size = Math.max(1, Number(n));
+  sizeCache.set(factionKey, { size, at: Date.now() });
+  return size;
+}
+
+const targetFor = (def, size) =>
+  Math.max(FACTION_MIN_TARGET, Math.round(def.perMember * FACTION_DIFFICULTY * Math.pow(size, FACTION_SIZE_EXPONENT)));
+
 async function getFactionMission(factionKey) {
   const def = FACTION_MISSIONS[factionKey];
   if (!def) return null;
   const weekKey = weekKeyFor(todayKey());
   const select = () => db.query('SELECT * FROM faction_missions WHERE faction = ? AND week_key = ?', [factionKey, weekKey]);
 
+  const size = await getFactionSize(factionKey);
+  const target = targetFor(def, size);
+
   let [rows] = await select();
   if (!rows.length) {
-    const [[{ roster }]] = await db.query('SELECT COUNT(*) AS roster FROM members WHERE faction = ? AND xp > 0', [factionKey]);
-    const members = Math.max(Number(roster), FACTION_MIN_ROSTER);
-    const target = Math.max(FACTION_MIN_TARGET, def.perMember * members);
     await db.query(
       'INSERT IGNORE INTO faction_missions (faction, week_key, target, members_at_start) VALUES (?, ?, ?, ?)',
-      [factionKey, weekKey, target, members],
+      [factionKey, weekKey, target, size],
     );
     [rows] = await select();
   }
-  const m = rows[0];
+
+  // Keep an active mission in step with the faction's current size
+  let m = rows[0];
+  if (m.status === 'active' && (m.target !== target || m.members_at_start !== size)) {
+    await db.query('UPDATE faction_missions SET target = ?, members_at_start = ? WHERE id = ?', [target, size, m.id]);
+    m = { ...m, target, members_at_start: size };
+  }
   return { ...m, def, text: METRIC_TEXT[def.metric](m.target), completed: m.status === 'completed' };
 }
 
@@ -353,6 +385,8 @@ module.exports = {
   nextWeeklyResetTs,
   getDailyState,
   getStreakInfo,
+  SMALL_FACTION_SIZE,
+  getFactionSize,
   getFactionMission,
   getContributors,
   getContribution,
