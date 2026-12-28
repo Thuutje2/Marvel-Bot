@@ -4,6 +4,7 @@
 const db = require('../../database');
 const { FACTIONS, addXp } = require('./game');
 const { baseEmbed, fmt, bar, medal, DIVIDER } = require('./theme');
+const { announce, hasAnnounceChannel, PING_DAILY_MISSION } = require('./announce');
 
 // ===========================================================================
 // CONFIG - tweak freely
@@ -11,8 +12,7 @@ const { baseEmbed, fmt, bar, medal, DIVIDER } = require('./theme');
 const TIMEZONE = 'Europe/Amsterdam'; // daily missions reset at midnight here, weekly ones on Monday
 const DAILY_COUNT = 3;               // how many daily missions each day
 
-// Faction missions announce here when completed (null = the channel where it happened)
-const ANNOUNCE_CHANNEL_ID = null;
+// Finished missions are posted in the announcements channel set in announce.js
 
 // What a mission can track (all counted from XP-eligible chat messages, so spamming doesn't help):
 //   messages        - messages sent
@@ -366,13 +366,12 @@ async function trackActivity(message, factionKey, deltas) {
   }
 
   for (const a of announcements) {
-    if (a.reply) {
+    if (a.reply && !hasAnnounceChannel()) {
+      // No announcements channel set: answer right under the message that finished the mission
       message.reply({ embeds: [a.embed], allowedMentions: { repliedUser: false } }).catch(() => {});
     } else {
-      const channel = ANNOUNCE_CHANNEL_ID
-        ? await message.guild.channels.fetch(ANNOUNCE_CHANNEL_ID).catch(() => null)
-        : message.channel;
-      (channel ?? message.channel).send({ embeds: [a.embed] }).catch(() => {});
+      // Daily missions can ping the member (see announce.js); faction missions never ping one person
+      await announce(message, { embeds: [a.embed] }, { ping: a.reply && PING_DAILY_MISSION });
     }
   }
 }

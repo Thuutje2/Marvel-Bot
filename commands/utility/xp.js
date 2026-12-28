@@ -8,6 +8,8 @@ const {
 } = require('./game');
 const { baseEmbed, fmt } = require('./theme');
 const { trackActivity, getFactionSize, SMALL_FACTION_SIZE } = require('./missionEngine');
+const { trackBattleMessage } = require('./battleEngine');
+const { announce, PING_LEVEL_UP } = require('./announce');
 
 const cooldowns = new Map(); // userId -> timestamp of last XP gain
 
@@ -48,8 +50,8 @@ async function handleMessageXp(message) {
         `${message.author} has risen through the ranks of the **${f.name}**.\n` +
         `-# ${fmt(xp)} total XP`,
       );
-    message.guild.channels.cache.get('1578050795302162472')
-    message.channel.send({ embeds: [embed], allowedMentions: { users: [message.author.id] } }).catch(() => {});
+    // Goes to the announcements channel set in announce.js (or the current channel if none is set)
+    await announce(message, { embeds: [embed] }, { ping: PING_LEVEL_UP });
   }
 
   // Missions (never throws)
@@ -59,6 +61,9 @@ async function handleMessageXp(message) {
     xp: amount,
     faction_replies: replied ? 1 : 0,
   });
+
+  // Passive battle damage, if their faction is currently in a battle (never throws)
+  await trackBattleMessage(message, factionKey);
 }
 
 module.exports = { handleMessageXp };

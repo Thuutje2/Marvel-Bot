@@ -87,6 +87,28 @@ const SCHEMA = [
     amount     INT         NOT NULL DEFAULT 0,
     PRIMARY KEY (mission_id, user_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  // ---------- Profile cards ----------
+  `CREATE TABLE IF NOT EXISTS card_profiles (
+    user_id     VARCHAR(20)  NOT NULL PRIMARY KEY,
+    \`name\`      VARCHAR(50)  NULL,
+    pronouns    VARCHAR(30)  NULL,
+    bio         TEXT         NULL,
+    ynName      VARCHAR(50)  NULL,
+    ynInfo      TEXT         NULL,
+    ynLink      TEXT         NULL,
+    movie       VARCHAR(100) NULL,
+    series      VARCHAR(100) NULL,
+    \`character\` VARCHAR(100) NULL,
+    color       CHAR(7)      NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
+
+  `CREATE TABLE IF NOT EXISTS card_images (
+    user_id VARCHAR(20) NOT NULL,
+    slot    VARCHAR(16) NOT NULL,
+    image   MEDIUMBLOB  NOT NULL,
+    PRIMARY KEY (user_id, slot)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`,
 ];
 
 // Columns added to tables that already exist. Each one is only added if it is missing,
