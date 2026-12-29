@@ -3,7 +3,7 @@
 
 // Paste the ID of your announcements channel here (right-click the channel > Copy Channel ID, Developer Mode on).
 // Leave it null to post where it happened instead.
-const ANNOUNCE_CHANNEL_ID = 1577384795632177233;
+const ANNOUNCE_CHANNEL_ID = "1577384795632177233";
 
 // In a dedicated channel nobody sees a plain mention-free embed unless they look, so you can ping the person:
 const PING_LEVEL_UP = true;       // ping the member when they level up
