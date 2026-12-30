@@ -5,11 +5,7 @@ const { baseEmbed } = require('./theme');
 
 // ID of your announcements channel (right-click the channel > Copy Channel ID, Developer Mode on).
 // Leave it null to post where it happened instead.
-<<<<<<< Updated upstream
-const ANNOUNCE_CHANNEL_ID = "1577384795632177233";
-=======
 const ANNOUNCE_CHANNEL_ID = '1577384795632177233';
->>>>>>> Stashed changes
 
 // In a dedicated channel nobody sees a plain mention-free embed unless they look, so you can ping the person:
 const PING_LEVEL_UP = true;       // ping the member when they level up
@@ -98,9 +94,6 @@ async function announce(message, payload, { ping = false } = {}) {
   }
 }
 
-<<<<<<< Updated upstream
-module.exports = { ANNOUNCE_CHANNEL_ID, PING_LEVEL_UP, PING_DAILY_MISSION, hasAnnounceChannel, announce };
-=======
 // Used by /testannounce: posts a test message and says exactly what is wrong if it fails.
 async function testAnnounce(guild, user) {
   const { channel, error } = await resolveChannel(guild);
@@ -132,4 +125,3 @@ module.exports = {
   announce,
   testAnnounce,
 };
->>>>>>> Stashed changes
